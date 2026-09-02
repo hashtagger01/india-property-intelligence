@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>India Property Intelligence</title>
+  <meta name="description" content="ML-powered property price estimation using your GPS location." />
+  <meta property="og:title" content="India Property Intelligence" />
+  <meta property="og:description" content="ML-powered property price estimation from your GPS location" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org; connect-src 'self'; worker-src 'self' blob:;" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="anonymous" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.143.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.143.0/examples/jsm/"}}</script>
+  <style>
+    /* ── Critical structural layout – always inline ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #f2f2f7; color: #1c1c1e;
+                 font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', sans-serif;
+                 overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+
+    /* Three.js canvas */
+    #scene       { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; display: block; }
+    #scroll-host { height: 620vh; pointer-events: none; position: relative; z-index: 0; }
+
+    /* UI overlay — MUST be fixed above canvas */
+    #ui-overlay  { position: fixed; inset: 0; z-index: 5; overflow-y: auto; overflow-x: hidden; }
+
+    /* Scroll hint */
+    #scroll-hint { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%);
+                   font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+                   color: rgba(142,142,147,.5); z-index: 10; pointer-events: none; }
+
+    /* Header */
+    #app-header  { position: sticky; top: 0; z-index: 20;
+                   backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
+                   background: rgba(255,255,255,0.78); border-bottom: 0.5px solid rgba(60,60,67,.12); }
+    .header-content { max-width: 900px; margin: 0 auto; padding: 10px 20px;
+                      display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon { width: 38px; height: 38px; border-radius: 12px;
+                  background: linear-gradient(135deg, #007AFF, #5AC8FA);
+                  display: flex; align-items: center; justify-content: center;
+                  color: #fff; flex-shrink: 0; box-shadow: 0 2px 8px rgba(0,122,255,.25); }
+    .brand h1    { font-size: 1.0625rem; font-weight: 600; color: #1c1c1e; letter-spacing: -0.02em; line-height: 1.2; }
+    .brand .tagline { font-size: 0.6875rem; color: #8e8e93; margin-top: 1px; }
+    .status-badge { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 20px;
+                    background: rgba(0,0,0,.04); border: none;
+                    font-size: 0.6875rem; font-weight: 500; color: #8e8e93; white-space: nowrap; }
+    .status-dot   { width: 7px; height: 7px; border-radius: 50%; background: #aeaeb2; flex-shrink: 0; transition: background .3s; }
+    #api-status.online  .status-dot { background: #34C759; }
+    #api-status.offline .status-dot { background: #FF3B30; }
+
+    /* Main layout */
+    main { max-width: 900px; margin: 0 auto; padding: 24px 20px 80px; display: flex; flex-direction: column; gap: 16px; }
+
+    /* Glass cards */
+    .glass-card { backdrop-filter: blur(40px) saturate(180%); -webkit-backdrop-filter: blur(40px) saturate(180%);
+                  background: rgba(255,255,255,0.72); border: 0.5px solid rgba(255,255,255,0.5);
+                  border-radius: 28px; padding: 24px; position: relative; overflow: hidden;
+                  box-shadow: 0 4px 14px rgba(0,0,0,.06), 0 2px 6px rgba(0,0,0,.04); }
+    .glass-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+                          background: linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent); pointer-events: none; }
+
+    /* Card header */
+    .card-header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .card-header h2 { font-size: 1.0625rem; font-weight: 600; color: #1c1c1e; line-height: 1.2; letter-spacing: -0.015em; }
+    .card-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .card-icon.teal   { background: rgba(90,200,250,.12); color: #32ADE6; }
+    .card-icon.purple { background: rgba(175,82,222,.10); color: #AF52DE; }
+    .card-icon.gold   { background: rgba(255,149,0,.10);  color: #FF9500; }
+    .card-icon.slate  { background: rgba(142,142,147,.10); color: #8e8e93; }
+
+    /* Badge */
+    .badge { padding: 4px 10px; border-radius: 20px; font-size: 0.6875rem; font-weight: 600;
+             text-transform: uppercase; letter-spacing: .04em; margin-left: auto; flex-shrink: 0; }
+    .ai-badge { background: rgba(255,149,0,.10); color: #C77D00; }
+
+    /* Utility */
+    .hidden { display: none !important; }
+    footer  { text-align: center; padding: 20px; font-size: 0.8125rem; color: #8e8e93;
+              border-top: 0.5px solid rgba(60,60,67,.12); }
+  </style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+<div id="scroll-host"></div>
+<div id="scroll-hint">Scroll to explore</div>
+
+<div id="ui-overlay">
+
+  <!-- ── Header ── -->
+  <header id="app-header">
+    <div class="header-content">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            <polyline points="9 22 9 12 15 12 15 22"/>
+          </svg>
+        </div>
+        <div>
+          <h1>India Property Intelligence</h1>
+          <p class="tagline">ML-powered property price estimation from your GPS location</p>
+        </div>
+      </div>
+      <span class="status-badge" id="api-status">
+        <span class="status-dot"></span>
+        <span id="status-text">Connecting</span>
+      </span>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ── Location ── -->
+    <section class="glass-card" id="location-section">
+      <div class="card-header">
+        <div class="card-icon teal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+          </svg>
+        </div>
+        <h2>Your Location</h2>
+      </div>
+
+      <div class="location-grid">
+        <div class="map-container"><div id="map"></div></div>
+
+        <div class="location-details">
+          <button class="btn btn-primary" id="detect-location-btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/>
+              <line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/>
+            </svg>
+            Detect my location
+          </button>
+
+          <div class="location-info hidden" id="location-info">
+            <div class="info-row"><span class="info-label">Latitude</span><span class="info-value mono" id="lat-display">-</span></div>
+            <div class="info-row"><span class="info-label">Longitude</span><span class="info-value mono" id="lon-display">-</span></div>
+            <div class="info-row"><span class="info-label">Accuracy</span><span class="info-value mono" id="accuracy-display">-</span></div>
+            <div class="divider"></div>
+            <div class="info-row"><span class="info-label">Locality</span><span class="info-value" id="locality-display">-</span></div>
+            <div class="info-row"><span class="info-label">City</span><span class="info-value" id="city-display">-</span></div>
+            <div class="info-row"><span class="info-label">State</span><span class="info-value" id="state-display">-</span></div>
+            <div class="info-row"><span class="info-label">Postal code</span><span class="info-value mono" id="postcode-display">-</span></div>
+          </div>
+
+          <p class="privacy-note" id="privacy-note">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            Location is used only to estimate property value and is not stored.
+          </p>
+        </div>
+      </div>
+
+      <div class="loading-overlay hidden" id="location-loading">
+        <div class="spinner"></div>
+        <p>Acquiring GPS signal</p>
+      </div>
+
+      <div class="error-banner hidden" id="location-error">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:1px">
+          <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>
+        </svg>
+        <span id="location-error-msg"></span>
+      </div>
+    </section>
+
+    <!-- ── Property form ── -->
+    <section class="glass-card" id="property-section">
+      <div class="card-header">
+        <div class="card-icon purple">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v3"/>
+          </svg>
+        </div>
+        <h2>Property details</h2>
+      </div>
+
+      <form id="property-form" novalidate>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="bhk">Bedrooms (BHK)</label>
+            <select id="bhk" name="bhk" required>
+              <option value="">Select</option>
+              <option value="1">1 BHK</option>
+              <option value="2" selected>2 BHK</option>
+              <option value="3">3 BHK</option>
+              <option value="4">4 BHK</option>
+              <option value="5">5 or more</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="total_sqft">Total area (sq. ft.)</label>
+            <input type="number" id="total_sqft" name="total_sqft" placeholder="1200" min="100" max="50000" step="1" required value="1200" />
+          </div>
+
+          <div class="form-group">
+            <label for="bath">Bathrooms</label>
+            <select id="bath" name="bath" required>
+              <option value="1">1</option>
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5+</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="balcony">Balconies</label>
+            <select id="balcony" name="balcony" required>
+              <option value="0">0</option>
+              <option value="1" selected>1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+            </select>
+          </div>
+
+          <div class="form-group full-width">
+            <label>Availability</label>
+            <div class="radio-group">
+              <label class="radio-card active" id="radio-ready">
+                <input type="radio" name="availability" value="Ready to move" checked />
+                <span class="radio-dot"></span>
+                Ready to move
+              </label>
+              <label class="radio-card" id="radio-uc">
+                <input type="radio" name="availability" value="Under construction" />
+                <span class="radio-dot"></span>
+                Under construction
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-accent btn-large" id="predict-btn" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+          Get price estimate
+        </button>
+
+        <p class="form-hint" id="form-hint">Detect your location to enable prediction.</p>
+      </form>
+
+      <div class="loading-overlay hidden" id="predict-loading">
+        <div class="spinner"></div>
+        <p>Running model</p>
+      </div>
+    </section>
+
+    <!-- ── Result ── -->
+    <section class="glass-card hidden" id="result-section">
+      <div class="card-header">
+        <div class="card-icon gold">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
+            <polyline points="17 6 23 6 23 12"/>
+          </svg>
+        </div>
+        <h2>Estimated value</h2>
+        <span class="badge ai-badge">ML estimate</span>
+      </div>
+
+      <!-- Skeleton - visible while predicting -->
+      <div id="result-skeleton" class="hidden">
+        <div class="skeleton sk-hero"></div>
+        <div class="skeleton sk-label"></div>
+        <div class="sk-chips">
+          <div class="skeleton sk-chip"></div>
+          <div class="skeleton sk-chip"></div>
+          <div class="skeleton sk-chip"></div>
+        </div>
+        <div class="sk-rows">
+          <div class="skeleton sk-row"></div>
+          <div class="skeleton sk-row"></div>
+          <div class="skeleton sk-row"></div>
+        </div>
+      </div>
+
+      <!-- Actual content - hidden until prediction resolves -->
+      <div id="result-content">
+        <div class="result-grid">
+          <div class="price-hero result-appear">
+            <span class="price-currency">&#8377;</span>
+            <span class="price-amount" id="price-lakh">-</span>
+            <span class="price-unit" id="price-unit">Lakh</span>
+          </div>
+
+          <div class="price-secondary result-appear">
+            <div class="price-chip">
+              <span class="chip-label">Crores</span>
+              <span class="chip-value" id="price-crore">-</span>
+            </div>
+            <div class="price-chip">
+              <span class="chip-label">Per sq. ft.</span>
+              <span class="chip-value" id="price-sqft">-</span>
+            </div>
+            <div class="price-chip">
+              <span class="chip-label">Total (INR)</span>
+              <span class="chip-value" id="price-inr">-</span>
+            </div>
+          </div>
+
+          <div class="result-details result-appear">
+            <div class="detail-row">
+              <span class="detail-icon">&#128205;</span>
+              <span id="result-location">-</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-icon">&#127968;</span>
+              <span id="result-property">-</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-icon">&#129302;</span>
+              <span id="result-model">-</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="disclaimer result-appear">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:2px">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+          </svg>
+          <p id="result-disclaimer">AI-generated estimate based on historical data. Actual market prices may differ.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Disclaimers ── -->
+    <section class="glass-card">
+      <div class="card-header">
+        <div class="card-icon slate">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+          </svg>
+        </div>
+        <h2>Model limitations</h2>
+      </div>
+      <ul class="limitations-list">
+        <li>Predictions are based on a static training dataset and may not reflect current market conditions.</li>
+        <li>The model was trained on Bengaluru data and has limited accuracy for other cities.</li>
+        <li>GPS coordinates alone cannot account for every neighbourhood characteristic.</li>
+        <li>This tool provides an estimate, not a professional property valuation.</li>
+        <li>Factors such as building age, floor level, and amenities are not captured.</li>
+      </ul>
+    </section>
+
+    <footer>India Property Intelligence &mdash; Built with FastAPI, Scikit-learn, XGBoost and Leaflet.js</footer>
+  </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
+<script src="script.js"></script>
+<script type="module">
+import*as THREE from 'three'
+import{EffectComposer}from 'three/addons/postprocessing/EffectComposer.js'
+import{RenderPass}from 'three/addons/postprocessing/RenderPass.js'
+import{UnrealBloomPass}from 'three/addons/postprocessing/UnrealBloomPass.js'
+import{ShaderPass}from 'three/addons/postprocessing/ShaderPass.js'
+import{GammaCorrectionShader}from 'three/addons/shaders/GammaCorrectionShader.js'
+import{CopyShader}from 'three/addons/shaders/CopyShader.js'
+const bgColor='#e8ecf2',flameColor='#c4d8f5',flameColor2='#a8c4e8',flameAmt=0.15
+const atmoColor='#b0c8e8',atmoCount=300,atmoSize=24,atmoSpeed=1.0
+const colorLow='#dde4ef',colorHigh='#7aacdf',opacity=0.18,pointSize=5.5,brightness=0.55
+const waveHeight=3,flow=1,tilt=0,scale=0.275,scrollRise=1.0
+const camStartY=7,camStartZ=16,camEndY=0.8,camEndZ=-2
+const lookStartZ=2,lookEndZ=-16,parallax=1.2,pointerRadius=7.0,pointerStrength=0.9
+const Lerp=(a,b,t)=>a+(b-a)*t
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
+function hexToVec3(h){const n=parseInt(h.slice(1),16);return new THREE.Vector3(((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255)}
+const canvas=document.getElementById('scene')
+const renderer=new THREE.WebGL1Renderer({canvas,antialias:true})
+renderer.setPixelRatio(window.devicePixelRatio)
+renderer.shadowMap.enabled=true
+renderer.shadowMap.type=THREE.VSMShadowMap
+const scene=new THREE.Scene()
+scene.background=new THREE.Color(0xe8ecf2)
+scene.fog=new THREE.Fog(0xe8ecf2,0,15)
+const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.1,400)
+camera.position.set(0,camStartY,camStartZ)
+const LAYERS={NONE:0,TORUS_SCENE:1,BLOOM_SCENE:2,ENTIRE_SCENE:3}
+camera.layers.enable(LAYERS.TORUS_SCENE)
+camera.layers.enable(LAYERS.BLOOM_SCENE)
+camera.layers.enable(LAYERS.ENTIRE_SCENE)
+scene.add(camera)
+const SN=`
+vec4 permute(vec4 x){return mod(((x*34.0)+1.0)*x,289.0);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){
+const vec2 C=vec2(1.0/6.0,1.0/3.0);const vec4 D=vec4(0.0,0.5,1.0,2.0);
+vec3 i=floor(v+dot(v,C.yyy));vec3 x0=v-i+dot(i,C.xxx);
+vec3 g=step(x0.yzx,x0.xyz);vec3 l=1.0-g;
+vec3 i1=min(g.xyz,l.zxy);vec3 i2=max(g.xyz,l.zxy);
+vec3 x1=x0-i1+1.0*C.xxx;vec3 x2=x0-i2+2.0*C.xxx;vec3 x3=x0-1.0+3.0*C.xxx;
+i=mod(i,289.0);
+vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+float n_=1.0/7.0;vec3 ns=n_*D.wyz-D.xzx;
+vec4 j=p-49.0*floor(p*ns.z*ns.z);
+vec4 x_=floor(j*ns.z);vec4 y_=floor(j-7.0*x_);
+vec4 x=x_*ns.x+ns.yyyy;vec4 y=y_*ns.x+ns.yyyy;vec4 h=1.0-abs(x)-abs(y);
+vec4 b0=vec4(x.xy,y.xy);vec4 b1=vec4(x.zw,y.zw);
+vec4 s0=floor(b0)*2.0+1.0;vec4 s1=floor(b1)*2.0+1.0;vec4 sh=-step(h,vec4(0.0));
+vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy;vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+vec3 p0=vec3(a0.xy,h.x);vec3 p1=vec3(a0.zw,h.y);vec3 p2=vec3(a1.xy,h.z);vec3 p3=vec3(a1.zw,h.w);
+vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;
+vec4 m=max(0.5-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0);m=m*m;
+return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));}`
+const uniforms={uTime:{value:0},uStream:{value:0},uAppear:{value:0},uColLow:{value:hexToVec3(colorLow)},uColHigh:{value:hexToVec3(colorHigh)},uOpacity:{value:opacity},uSize:{value:pointSize},uBrightness:{value:brightness},uWaveHeight:{value:waveHeight},uFlow:{value:flow},uScale:{value:scale},uCursor:{value:new THREE.Vector3()},uRepelRadius:{value:pointerRadius},uRepelStrength:{value:pointerStrength},uActivity:{value:0}}
+const VS=`uniform float uTime;uniform float uStream;uniform float uSize;uniform float uWaveHeight;uniform float uFlow;uniform float uScale;uniform vec3 uColLow;uniform vec3 uColHigh;uniform vec3 uCursor;uniform float uRepelRadius;uniform float uRepelStrength;uniform float uActivity;varying float vFade;varying vec3 vColor;`+SN+`void main(){vec3 wp=vec3(position.x*13.0,0.0,position.z*25.0);wp.x+=position.y*6.0;float zc=wp.z+uStream;float wn=snoise(vec3(wp.x*0.08,zc*0.08,uTime*0.15*uFlow))*2.0;wn+=snoise(vec3(wp.x*0.16,zc*0.16,uTime*0.3*uFlow))*0.8;wp.y+=wn*uWaveHeight;vec3 finalPos=wp*uScale;vec4 modelPosition=modelMatrix*vec4(finalPos,1.0);vec3 toP=modelPosition.xyz-uCursor;float cd=length(toP);float fall=smoothstep(uRepelRadius,0.0,cd);modelPosition.xyz+=normalize(toP+vec3(0.0001))*fall*uRepelStrength*uActivity;vec4 mvPosition=viewMatrix*modelPosition;float colMix=smoothstep(-3.0,3.0,position.y+position.x*0.5);vColor=mix(uColLow,uColHigh,clamp(colMix,0.0,1.0));vFade=1.0;gl_PointSize=uSize*(10.0/-mvPosition.z);gl_PointSize=max(gl_PointSize,1.5);gl_Position=projectionMatrix*mvPosition;}`
+const FS=`uniform float uOpacity;uniform float uBrightness;uniform float uAppear;varying float vFade;varying vec3 vColor;void main(){vec2 xy=gl_PointCoord-0.5;float ll=length(xy);if(ll>0.5)discard;float a=smoothstep(0.5,0.1,ll);gl_FragColor=vec4(vColor*uBrightness,vFade*a*uOpacity*uAppear);}`
+const pointsMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms,vertexShader:VS,fragmentShader:FS})
+const geo=new THREE.SphereGeometry(4.2,200,600)
+const pts=new THREE.Points(geo,pointsMat)
+pts.frustumCulled=false;pts.layers.enable(LAYERS.ENTIRE_SCENE)
+const group=new THREE.Group();group.add(pts);scene.add(group)
+const FVS=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position,1.0);}`
+const FFS=`uniform float iTime;uniform sampler2D tDiffuse;uniform sampler2D bloomTexture;uniform sampler2D torusTexture;uniform sampler2D haloTexture;uniform vec3 uBg;uniform vec3 uFlameA;uniform vec3 uFlameB;uniform float uFlameAmt;varying vec2 vUv;vec3 warp3d(vec3 pos,float t){float curv=.8,a=1.9,b=0.7;pos*=2.;pos.x+=curv*sin(t+a*pos.y)+t*b;pos.y+=curv*cos(t+a*pos.x);pos.y+=curv*sin(t+a*pos.z)+t*b;pos.z+=curv*cos(t+a*pos.y);pos.z+=curv*sin(t+a*pos.x)+t*b;pos.x+=curv*cos(t+a*pos.z);return 0.5+0.5*cos(pos.xyz+vec3(1,2,4));}void main(){vec2 uv=2.*vUv-1.;vec3 w=pow(warp3d(vec3(uv.x,sin(uv.y),uv.y),iTime*1.5),vec3(1.5));vec3 flame=1.5*uFlameA*w.x;flame*=w.y;flame+=uFlameB*w.z;flame*=smoothstep(0.25,1.,abs(uv.y));float md=smoothstep(-0.7,1.,-uv.y*uv.x);flame*=md*md;vec3 bg=uBg*(1.0-0.4*length(uv));vec3 halo=texture2D(haloTexture,vUv).xyz;gl_FragColor=vec4(bg+flame*uFlameAmt+texture2D(bloomTexture,vUv).xyz+texture2D(torusTexture,vUv).xyz+texture2D(tDiffuse,vUv).xyz+halo,1.);}`
+const finalPass=new ShaderPass({uniforms:{iTime:{value:0},tDiffuse:{value:null},torusTexture:{value:null},bloomTexture:{value:null},haloTexture:{value:null},uBg:{value:hexToVec3(bgColor)},uFlameA:{value:hexToVec3(flameColor)},uFlameB:{value:hexToVec3(flameColor2)},uFlameAmt:{value:flameAmt}},vertexShader:FVS,fragmentShader:FFS})
+const renderPass=new RenderPass(scene,camera)
+const torusComposer=new EffectComposer(renderer)
+torusComposer.renderToScreen=false
+torusComposer.addPass(renderPass)
+torusComposer.addPass(new ShaderPass(GammaCorrectionShader))
+torusComposer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.22,0.2,0))
+torusComposer.addPass(new ShaderPass(CopyShader))
+const bloomComposer=new EffectComposer(renderer)
+bloomComposer.renderToScreen=false
+bloomComposer.addPass(renderPass)
+bloomComposer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),0.4,0.55,0))
+bloomComposer.addPass(new ShaderPass(GammaCorrectionShader))
+const finalComposer=new EffectComposer(renderer)
+finalComposer.addPass(renderPass)
+finalComposer.addPass(finalPass)
+finalPass.uniforms.bloomTexture.value=bloomComposer.renderTarget1.texture
+finalPass.uniforms.torusTexture.value=torusComposer.renderTarget1.texture
+const N=Math.round(atmoCount),atmoGeo=new THREE.BufferGeometry()
+const ap=new Float32Array(N*3),asz=new Float32Array(N),asd=new Float32Array(N)
+for(let i=0;i<N;i++){ap[i*3]=2*Math.random()-1;ap[i*3+1]=2*Math.random()-1;ap[i*3+2]=2*Math.random()-1;asz[i]=atmoSize*(0.4+Math.random());asd[i]=Math.random()}
+atmoGeo.setAttribute('position',new THREE.BufferAttribute(ap,3))
+atmoGeo.setAttribute('size',new THREE.BufferAttribute(asz,1))
+atmoGeo.setAttribute('seed',new THREE.BufferAttribute(asd,1))
+const AVS=`attribute float size;attribute float seed;uniform float uTime;uniform vec2 uRes;varying float vA;vec3 warp(vec3 p,float t){float c=0.9,a=1.9,b=0.02,s=0.05;p*=2.;p.x+=c*sin(s*t+a*p.y)+t*b;p.y+=c*cos(s*t+a*p.x);p.y+=c*sin(s*t+a*p.z)+t*b;p.z+=c*cos(s*t+a*p.y);p.z+=c*sin(s*t+a*p.x)+t*b;p.x+=c*cos(s*t+a*p.z);return cos(p+vec3(1,2,4));}void main(){vec3 v=position*4.0+warp(position,uTime)*1.2;vec4 mv=modelViewMatrix*vec4(v,1.0);float r=length(v);float farF=1.0-smoothstep(5.0,6.5,r);float nearF=smoothstep(0.0,0.5,-mv.z);vA=farF*nearF;gl_PointSize=size*uRes.y/900.0/-mv.z;gl_PointSize=max(gl_PointSize,1.0);gl_Position=projectionMatrix*mv;}`
+const AFS=`uniform vec3 uColor;varying float vA;void main(){vec2 p=gl_PointCoord-0.5;float l=length(p);if(l>0.5)discard;float tex=smoothstep(0.5,0.0,l);gl_FragColor=vec4(uColor*tex,tex*vA*0.6);}`
+const atmoMat=new THREE.ShaderMaterial({transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,uniforms:{uTime:{value:0},uColor:{value:hexToVec3(atmoColor)},uRes:{value:new THREE.Vector2(innerWidth*devicePixelRatio,innerHeight*devicePixelRatio)}},vertexShader:AVS,fragmentShader:AFS})
+const atmoPts=new THREE.Points(atmoGeo,atmoMat)
+atmoPts.frustumCulled=false;atmoPts.layers.enable(LAYERS.ENTIRE_SCENE)
+atmoPts.onBeforeRender=()=>{const t=performance.now()/1000;atmoMat.uniforms.uTime.value=t*atmoSpeed*8.0;atmoPts.position.copy(camera.position);finalPass.uniforms.iTime.value=t}
+scene.add(atmoPts)
+let scrollTarget=0,scrollSmooth=0,scrollCurrent=0
+window.addEventListener('scroll',()=>{const max=document.documentElement.scrollHeight-innerHeight;scrollTarget=max>0?clamp(scrollY/max,0,1):0},{passive:true})
+const mouseTarget={x:0,y:0},mouse={x:0,y:0}
+const POINTER={world:new THREE.Vector3(),activity:0,active:false,lastMove:performance.now()}
+window.addEventListener('mousemove',e=>{mouseTarget.x=(e.clientX/innerWidth)*2-1;mouseTarget.y=-((e.clientY/innerHeight)*2-1);POINTER.active=true;POINTER.lastMove=performance.now()},{passive:true})
+window.addEventListener('mouseout',()=>{POINTER.active=false},{passive:true})
+const _ndc=new THREE.Vector3(),_dir=new THREE.Vector3(),_tgt=new THREE.Vector3()
+function updatePointerWorld(){_tgt.set(0,0,0);if(POINTER.active){_ndc.set(mouse.x,mouse.y,0.5).unproject(camera);_dir.copy(_ndc).sub(camera.position).normalize();const dn=_dir.z;if(Math.abs(dn)>1e-4){const tt=-camera.position.z/dn;if(tt>0&&Number.isFinite(tt))_tgt.copy(camera.position).addScaledVector(_dir,tt)}};POINTER.world.lerp(_tgt,0.12);const idle=(performance.now()-POINTER.lastMove)/1000;POINTER.activity+=((POINTER.active&&idle<3?1:0)-POINTER.activity)*0.06}
+const sceneObj=(()=>{let stream=0,t0=performance.now()/1000;const as2=performance.now();return{render(scroll,m){const t=performance.now()/1000;const dt=Math.min(0.05,t-t0);t0=t;uniforms.uTime.value=t;stream+=dt*(flow*2.0)*4.0;uniforms.uStream.value=stream;uniforms.uWaveHeight.value=waveHeight*(1+scroll*scrollRise);const ea=Math.min(scroll/0.35,1.0);const e=ea*ea*(3-2*ea);const camY=Lerp(camStartY,camEndY,e);const camZ=Lerp(camStartZ,camEndZ,e);camera.position.set(m.x*parallax,camY+m.y*parallax*0.3,camZ);camera.lookAt(m.x*parallax*0.5,Lerp(0.0,0.6,e),Lerp(lookStartZ,lookEndZ,e));group.rotation.x=-tilt;group.rotation.y=0;updatePointerWorld();uniforms.uCursor.value.copy(POINTER.world);uniforms.uActivity.value=POINTER.activity;const elapsed=(performance.now()-as2)/1000;uniforms.uAppear.value=Math.max(0,Math.min(1,(elapsed-0.2)/1.4));}}})()
+function resize(){const w=innerWidth,h=innerHeight,dpr=devicePixelRatio;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();for(const c of[torusComposer,bloomComposer,finalComposer]){c.setPixelRatio(dpr);c.setSize(w,h)};const max=document.documentElement.scrollHeight-h;scrollTarget=max>0?clamp(scrollY/max,0,1):0;atmoMat.uniforms.uRes.value.set(w*dpr,h*dpr)}
+window.addEventListener('resize',resize);resize()
+function animate(){requestAnimationFrame(animate);scrollSmooth=Lerp(scrollSmooth,scrollTarget,0.10);scrollCurrent=Lerp(scrollCurrent,scrollSmooth,0.06);mouse.x=Lerp(mouse.x,mouseTarget.x,0.06);mouse.y=Lerp(mouse.y,mouseTarget.y,0.06);sceneObj.render(scrollCurrent,mouse);camera.layers.set(LAYERS.TORUS_SCENE);torusComposer.render();camera.layers.set(LAYERS.BLOOM_SCENE);bloomComposer.render();camera.layers.set(LAYERS.ENTIRE_SCENE);finalComposer.render()}
+animate()
+</script>
+</body>
+</html>
