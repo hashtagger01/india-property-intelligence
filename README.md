@@ -1,96 +1,75 @@
 # India Property Intelligence
 
-Full-stack geolocation and machine learning application that detects the user's browser GPS coordinates, reverse-geocodes them into an Indian locality via OpenStreetMap Nominatim, and estimates property prices in INR using models trained on the Bengaluru House Price dataset.
+Full-stack geolocation and machine learning application that detects browser GPS coordinates, reverse-geocodes them into an Indian locality via OpenStreetMap Nominatim, and estimates property prices in INR using models trained on `10,376` cleaned Bengaluru residential records.
 
-## Features
+## Architecture
 
-- **Browser Geolocation:** Captures user coordinates via the HTML5 Geolocation API and renders an interactive Leaflet.js map.
-- **Reverse Geocoding:** Resolves latitude and longitude to locality, city, and state using Nominatim with a 1 req/s rate limit and a 256-entry LRU cache.
-- **Multi-Model Training Pipeline:** Evaluates Linear Regression, Random Forest, and XGBoost on cleaned housing features (`total_sqft`, `bhk`, `bath`, `balcony`, `location`) and exports the highest-scoring model by validation R².
-- **Hardened FastAPI Server:** Enforces strict CORS methods/headers and HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`) while serving static frontend assets.
-- **Indian Currency Formatting:** Outputs predictions in ₹, Lakhs, and Crores without storing user coordinates persistently.
+```mermaid
+flowchart LR
+    UI["Browser Leaflet.js Map & Form<br/>(HTML5 Geolocation)"] --> API["Hardened FastAPI Backend<br/>(CORS + Security Headers)"]
+    API --> Geo["Nominatim Geocoder<br/>(1 req/s Rate Limit + 256 LRU Cache)"]
+    API --> Pred["Random Forest Pipeline<br/>(SHA-256 Verified Artifacts)"]
+    Geo & Pred --> Out["INR / Lakhs / Crores Valuation"]
+```
+
+## Measured Model Evaluation (`ml/model/model_metadata.pkl`)
+
+Evaluated across `10,376` cleaned training samples with 9 engineered features (`bhk`, `total_sqft`, `bath`, `balcony`, `latitude`, `longitude`, `availability_Ready To Move`, `area_per_bhk`, `bath_per_bhk`):
+
+| Model | R² | MAE (INR) | RMSE (INR) | RMSPE (%) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Random Forest (Selected)** | **0.6946** | **₹32.35L** (`3,235,041.62`) | **₹66.51L** (`6,651,365.88`) | **42.61%** |
+| XGBoost | 0.6846 | ₹33.29L (`3,328,960.21`) | ₹67.59L (`6,759,244.30`) | 43.57% |
+| Linear Regression | 0.6478 | ₹37.51L (`3,751,273.80`) | ₹71.43L (`7,142,649.65`) | 49.63% |
+
+## Security & Privacy Controls
+
+- **Hardened FastAPI Server:** Enforces explicit CORS methods/headers and HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`) while serving static frontend assets.
+- **Model Artifact Integrity:** Tracks SHA-256 sidecar checksums (`ml/sign_models.py`, `*.pkl.sha256`) before loading serialized `joblib` model pipelines.
+- **No Persistent Coordinate Storage:** Reverse geocoding executes ephemerally with a 256-entry LRU cache and 1 req/s upstream Nominatim rate cap; user coordinates are never stored in a database.
 
 ## Project Structure
 
 ```text
 india-property-intelligence/
 ├── frontend/               # HTML/CSS/JS single-page UI + Leaflet map
-│   ├── index.html
-│   ├── style.css
-│   └── script.js
-├── backend/                # FastAPI REST API + security middleware
-│   ├── main.py
-│   ├── schemas.py
-│   ├── routes/
-│   │   ├── health.py
-│   │   ├── location.py
-│   │   ├── prediction.py
-│   │   └── model_info.py
-│   └── services/
-│       ├── geocoding.py
-│       └── prediction.py
-├── ml/                     # Data cleaning, feature engineering, training & evaluation
-│   ├── preprocessing.py
-│   ├── feature_engineering.py
-│   ├── train.py
-│   └── evaluate.py
-├── tests/
+├── backend/                # FastAPI REST API + security middleware & geocoding LRU
+├── ml/                     # Cleaning, feature engineering, training, SHA-256 signing & models
+├── tests/                  # FastAPI TestClient integration suite (5 tests)
 ├── requirements.txt
 └── vercel.json
 ```
 
-## Tech Stack
+## Local Setup & Testing
 
-| Layer | Technologies |
-| :--- | :--- |
-| Frontend | HTML5, CSS3, JavaScript, Leaflet.js |
-| Backend | Python, FastAPI, Uvicorn, Pydantic |
-| ML Pipeline | Scikit-learn, XGBoost, Pandas, NumPy, Joblib |
-| Geocoding | Geopy, OpenStreetMap Nominatim |
+```bash
+python -m venv venv
+# Windows: venv\Scripts\activate | macOS/Linux: source venv/bin/activate
+pip install -r requirements.txt
 
-## Local Setup
+# Train pipeline (reads/downloads Bengaluru_House_Data.csv)
+python -m ml.train
 
-1. Create and activate a virtual environment:
-   ```bash
-   python -m venv venv
-   venv\Scripts\activate      # Windows
-   # source venv/bin/activate # macOS/Linux
-   ```
+# Start FastAPI + static UI at http://127.0.0.1:8000
+uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 
-2. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. Copy the environment template:
-   ```bash
-   copy .env.example .env     # Windows
-   # cp .env.example .env     # macOS/Linux
-   ```
-
-4. Train and save the ML pipeline (automatically fetches `Bengaluru_House_Data.csv` or reads it from `ml/data/raw/`):
-   ```bash
-   python -m ml.train
-   ```
-
-5. Start the API and static frontend:
-   ```bash
-   uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
-   ```
-   Open `http://localhost:8000` in your browser (HTTPS is required outside `localhost` for HTML5 Geolocation).
+# Run API integration tests
+pytest -v
+```
 
 ## API Endpoints
 
 - `GET /health` — Service health status
 - `POST /api/location/reverse` — Reverse-geocode `{ "latitude", "longitude" }`
-- `POST /api/predict` — Predict price in INR/Lakhs/Crores from property parameters and coordinates
-- `GET /api/model-info` — Active model name, features, and evaluation metrics (`MAE`, `RMSE`, `R²`, `RMSPE`)
+- `POST /api/predict` — Predict price in INR / Lakhs / Crores from property parameters and coordinates
+- `GET /api/model-info` — Active model metadata (`Random Forest`, features, `MAE`, `RMSE`, `R²`, `RMSPE`)
 
 ## Limitations
 
-- Trained on historical Bengaluru housing records; predictions outside Bengaluru or for current market shifts are rough estimates only.
-- Nominatim free-tier usage is rate-limited to 1 request per second.
+- Trained on historical Bengaluru housing records; predictions outside Bengaluru or for rapid market shifts are rough baselines only.
+- Nominatim public API enforces a strict 1 request/second rate limit.
 
-## License
+## Author
 
-For educational and demonstration purposes.
+Abhinav Kumar — B.Tech CSE (Cybersecurity), Quantum University  
+[GitHub](https://github.com/hashtagger01) · [Portfolio](https://abhinav-cyber-portfolio.vercel.app/)
