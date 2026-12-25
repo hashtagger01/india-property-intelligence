@@ -1,33 +1,24 @@
-# 🏠 India Property Intelligence
+# India Property Intelligence
 
-> **AI-powered live-location property price estimation for India**
+Full-stack geolocation and machine learning application that detects the user's browser GPS coordinates, reverse-geocodes them into an Indian locality via OpenStreetMap Nominatim, and estimates property prices in INR using models trained on the Bengaluru House Price dataset.
 
-A full-stack machine learning application that uses your browser's GPS coordinates, reverse-geocodes them into an Indian locality, and predicts property prices in **Indian Rupees (₹)** using a trained ML pipeline.
+## Features
 
----
+- **Browser Geolocation:** Captures user coordinates via the HTML5 Geolocation API and renders an interactive Leaflet.js map.
+- **Reverse Geocoding:** Resolves latitude and longitude to locality, city, and state using Nominatim with a 1 req/s rate limit and a 256-entry LRU cache.
+- **Multi-Model Training Pipeline:** Evaluates Linear Regression, Random Forest, and XGBoost on cleaned housing features (`total_sqft`, `bhk`, `bath`, `balcony`, `location`) and exports the highest-scoring model by validation R².
+- **Hardened FastAPI Server:** Enforces strict CORS methods/headers and HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`) while serving static frontend assets.
+- **Indian Currency Formatting:** Outputs predictions in ₹, Lakhs, and Crores without storing user coordinates persistently.
 
-## ✨ Features
+## Project Structure
 
-- **Live GPS Location** — Detects your coordinates via the HTML5 Geolocation API
-- **Reverse Geocoding** — Identifies locality, city, state using OpenStreetMap Nominatim
-- **Interactive Map** — Leaflet.js map showing your position with accuracy circle
-- **ML Price Prediction** — Trained on the Bengaluru House Price dataset
-- **Multi-Model Comparison** — Linear Regression vs Random Forest vs XGBoost
-- **Indian Currency Formatting** — Results in ₹, Lakhs, and Crores
-- **Modern UI** — Glassmorphism dark theme with premium aesthetics
-- **Privacy-First** — Location data is not stored permanently
-
----
-
-## 🏗 Architecture
-
-```
-house_price-prediction/
-├── frontend/           # HTML/CSS/JS single-page app
+```text
+india-property-intelligence/
+├── frontend/               # HTML/CSS/JS single-page UI + Leaflet map
 │   ├── index.html
 │   ├── style.css
 │   └── script.js
-├── backend/            # FastAPI REST API
+├── backend/                # FastAPI REST API + security middleware
 │   ├── main.py
 │   ├── schemas.py
 │   ├── routes/
@@ -38,207 +29,68 @@ house_price-prediction/
 │   └── services/
 │       ├── geocoding.py
 │       └── prediction.py
-├── ml/                 # Machine learning pipeline
+├── ml/                     # Data cleaning, feature engineering, training & evaluation
 │   ├── preprocessing.py
 │   ├── feature_engineering.py
 │   ├── train.py
-│   ├── evaluate.py
-│   ├── data/raw/
-│   ├── data/processed/
-│   └── model/
+│   └── evaluate.py
 ├── tests/
 ├── requirements.txt
-└── README.md
+└── vercel.json
 ```
 
----
+## Tech Stack
 
-## 🛠 Technology Stack
+| Layer | Technologies |
+| :--- | :--- |
+| Frontend | HTML5, CSS3, JavaScript, Leaflet.js |
+| Backend | Python, FastAPI, Uvicorn, Pydantic |
+| ML Pipeline | Scikit-learn, XGBoost, Pandas, NumPy, Joblib |
+| Geocoding | Geopy, OpenStreetMap Nominatim |
 
-| Layer       | Technology                          |
-|-------------|-------------------------------------|
-| Frontend    | HTML5, CSS3, JavaScript, Leaflet.js |
-| Backend     | Python, FastAPI, Uvicorn            |
-| ML          | Scikit-learn, XGBoost, Pandas, NumPy|
-| Geocoding   | Geopy, OpenStreetMap Nominatim      |
-| Serialisation | Joblib                            |
+## Local Setup
 
----
+1. Create and activate a virtual environment:
+   ```bash
+   python -m venv venv
+   venv\Scripts\activate      # Windows
+   # source venv/bin/activate # macOS/Linux
+   ```
 
-## 📊 Dataset
+2. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-This project uses the **Bengaluru House Price Dataset** from Kaggle:
+3. Copy the environment template:
+   ```bash
+   copy .env.example .env     # Windows
+   # cp .env.example .env     # macOS/Linux
+   ```
 
-📥 [Download from Kaggle](https://www.kaggle.com/datasets/amitabhajoy/bengaluru-house-price-data)
+4. Train and save the ML pipeline (automatically fetches `Bengaluru_House_Data.csv` or reads it from `ml/data/raw/`):
+   ```bash
+   python -m ml.train
+   ```
 
-Place the CSV as: `ml/data/raw/Bengaluru_House_Data.csv`
+5. Start the API and static frontend:
+   ```bash
+   uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+   ```
+   Open `http://localhost:8000` in your browser (HTTPS is required outside `localhost` for HTML5 Geolocation).
 
-The training script will also attempt to auto-download it from a GitHub mirror.
+## API Endpoints
 
-### Expected columns:
-`area_type`, `availability`, `location`, `size`, `society`, `total_sqft`, `bath`, `balcony`, `price`
+- `GET /health` — Service health status
+- `POST /api/location/reverse` — Reverse-geocode `{ "latitude", "longitude" }`
+- `POST /api/predict` — Predict price in INR/Lakhs/Crores from property parameters and coordinates
+- `GET /api/model-info` — Active model name, features, and evaluation metrics (`MAE`, `RMSE`, `R²`, `RMSPE`)
 
----
+## Limitations
 
-## 🚀 Installation & Setup
+- Trained on historical Bengaluru housing records; predictions outside Bengaluru or for current market shifts are rough estimates only.
+- Nominatim free-tier usage is rate-limited to 1 request per second.
 
-### 1. Clone / Navigate to the project
+## License
 
-```bash
-cd house_price-prediction
-```
-
-### 2. Create a virtual environment
-
-```bash
-python -m venv venv
-venv\Scripts\activate      # Windows
-# source venv/bin/activate # macOS/Linux
-```
-
-### 3. Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Create environment config
-
-```bash
-copy .env.example .env     # Windows
-# cp .env.example .env     # macOS/Linux
-```
-
-### 5. Train the ML model
-
-```bash
-python -m ml.train
-```
-
-This will:
-- Download/load the Bengaluru House Price dataset
-- Clean and preprocess the data
-- Engineer features
-- Train Linear Regression, Random Forest, and XGBoost
-- Compare models and save the best one to `ml/model/`
-
-### 6. Start the backend server
-
-```bash
-uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-### 7. Open the application
-
-Visit: **http://localhost:8000**
-
-The frontend is served as static files by FastAPI.
-
----
-
-## 🔌 API Documentation
-
-### Health Check
-```
-GET /health
-→ { "status": "ok" }
-```
-
-### Reverse Geocoding
-```
-POST /api/location/reverse
-Body: { "latitude": 12.97, "longitude": 77.59 }
-→ { "city": "Bengaluru", "state": "Karnataka", ... }
-```
-
-### Price Prediction
-```
-POST /api/predict
-Body: { "latitude": 12.97, "longitude": 77.59, "bhk": 3, "total_sqft": 1500, "bath": 2, "balcony": 1, "availability": "Ready to move" }
-→ { "predicted_price_lakh": 85.5, "predicted_price_crore": 0.855, ... }
-```
-
-### Model Info
-```
-GET /api/model-info
-→ { "model_name": "XGBoost", "features": [...], "metrics": {...} }
-```
-
----
-
-## 🌐 Geolocation Requirements
-
-- Browser must support the **HTML5 Geolocation API**
-- User must **grant location permission** when prompted
-- HTTPS is required in production (geolocation is blocked on insecure origins)
-- For local development, `localhost` is treated as a secure context
-
----
-
-## 📡 Nominatim Usage
-
-This project uses OpenStreetMap's Nominatim service for reverse geocoding.
-
-**Usage policy compliance:**
-- Rate limited to 1 request/second
-- Results cached in memory (LRU cache, 256 entries)
-- Custom user-agent string configured
-- No bulk geocoding
-
----
-
-## 📈 Model Evaluation
-
-Models are compared on the test set using:
-
-| Metric | Description |
-|--------|-------------|
-| MAE    | Mean Absolute Error |
-| RMSE   | Root Mean Squared Error |
-| R²     | Coefficient of Determination |
-| RMSPE  | Root Mean Squared Percentage Error (excluding near-zero actuals) |
-
-The best model is selected by highest R² on the validation set.
-
----
-
-## ⚠️ Limitations
-
-- Predictions depend on the quality and recency of training data
-- Real estate prices change over time — this model uses a static dataset
-- The Bengaluru dataset may not generalise well to other cities
-- GPS coordinates alone cannot capture every neighbourhood characteristic
-- This is an **estimate**, not an official property valuation
-- Actual market prices depend on factors not represented in the dataset
-
----
-
-## 🔒 Privacy
-
-- Location data is used **only** for property estimation
-- Coordinates are **not permanently stored**
-- No user data is collected or tracked
-- HTTPS recommended for production deployment
-
----
-
-## 🔮 Future Extensions
-
-- Multi-city support (Mumbai, Delhi, Chennai, Hyderabad)
-- Rent prediction mode
-- Price heatmaps on the map
-- Historical price trends
-- Nearby amenities (schools, hospitals, metro)
-- User authentication & saved searches
-- Database persistence
-- Time-series price forecasting
-
----
-
-## 📄 License
-
-This project is for educational and demonstration purposes.
-
----
-
-*Built with ❤️ using FastAPI, Scikit-learn, XGBoost, and Leaflet.js*
+For educational and demonstration purposes.
